@@ -590,7 +590,8 @@ class RTMDetInsHead(RTMDetHead):
 
     def loss_mask_by_feat(self, mask_feats: Tensor, flatten_kernels: Tensor,
                           sampling_results_list: list,
-                          batch_gt_instances: InstanceList) -> Tensor:
+                          batch_gt_instances: InstanceList,
+                          valid_flag_list: List[Tensor]) -> Tensor:
         """Compute instance segmentation loss.
 
         Args:
@@ -603,19 +604,23 @@ class RTMDetInsHead(RTMDetHead):
             batch_gt_instances (list[:obj:`InstanceData`]): Batch of
                 gt_instance.  It usually includes ``bboxes`` and ``labels``
                 attributes.
+            valid_flag_list (list[Tensor]): Valid flags of all priors of each
+                image, each has shape (num_priors, ). ``pos_inds`` in
+                the sampling results index the valid priors only.
 
         Returns:
             Tensor: The mask loss tensor.
         """
         batch_pos_mask_logits = []
         pos_gt_masks = []
-        for idx, (mask_feat, kernels, sampling_results,
-                  gt_instances) in enumerate(
+        for idx, (mask_feat, kernels, sampling_results, gt_instances,
+                  valid_flags) in enumerate(
                       zip(mask_feats, flatten_kernels, sampling_results_list,
-                          batch_gt_instances)):
+                          batch_gt_instances, valid_flag_list)):
             pos_priors = sampling_results.pos_priors
             pos_inds = sampling_results.pos_inds
-            pos_kernels = kernels[pos_inds]  # n_pos, num_gen_params
+            # n_pos, num_gen_params
+            pos_kernels = kernels[valid_flags][pos_inds]
             pos_mask_logits = self._mask_predict_by_feat_single(
                 mask_feat, pos_kernels, pos_priors)
             if gt_instances.masks.numel() == 0:
@@ -745,9 +750,11 @@ class RTMDetInsHead(RTMDetHead):
             sum(bbox_avg_factors)).clamp_(min=1).item()
         losses_bbox = list(map(lambda x: x / bbox_avg_factor, losses_bbox))
 
+        # get_targets has concatenated valid_flag_list in place, and the
+        # sampling results index the valid priors of each image only.
         loss_mask = self.loss_mask_by_feat(mask_feat, flatten_kernels,
                                            sampling_results_list,
-                                           batch_gt_instances)
+                                           batch_gt_instances, valid_flag_list)
         loss = dict(
             loss_cls=losses_cls, loss_bbox=losses_bbox, loss_mask=loss_mask)
         return loss
