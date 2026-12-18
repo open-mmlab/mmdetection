@@ -161,7 +161,7 @@ class SoftTeacher(SemiBaseDetector):
 
         rpn_losses, rpn_results_list = self.student.rpn_head.loss_and_predict(
             x, rpn_data_samples, proposal_cfg=proposal_cfg)
-        for key in rpn_losses.keys():
+        for key in list(rpn_losses.keys()):
             if 'loss' in key and 'rpn' not in key:
                 rpn_losses[f'rpn_{key}'] = rpn_losses.pop(key)
         return rpn_losses, rpn_results_list
