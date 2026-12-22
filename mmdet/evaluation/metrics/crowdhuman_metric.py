@@ -733,34 +733,27 @@ class Image(object):
             a list of tuples (dtbox, label, imgID) in the descending
             sort of dtbox.score.
         """
-        if self.dt_boxes is None:
-            return list()
-        dtboxes = self.dt_boxes
-        gtboxes = self.gt_boxes if self.gt_boxes is not None else list()
-        dtboxes.sort(key=lambda x: x.score, reverse=True)
-        gtboxes.sort(key=lambda x: x.ign)
+        if self.dt_boxes is None or not len(self.dt_boxes):
+            return []
+        dtboxes = self.dt_boxes[np.argsort(
+            -self.dt_boxes[:, -1], kind='stable')]
+        if self.gt_boxes is None or not len(self.gt_boxes):
+            return [(dt, 0, self.ID) for dt in dtboxes]
 
-        score_list = list()
-        for i, dt in enumerate(dtboxes):
-            maxpos = -1
-            maxiou = thres
+        # Prefer regular ground truth over ignored boxes at equal IoU.
+        order = np.argsort(self.gt_boxes[:, -1] <= 0, kind='stable')
+        gtboxes = self.gt_boxes[order]
+        overlaps = bbox_overlaps(dtboxes, gtboxes)
+        best = overlaps.argmax(axis=1)
+        matched = np.zeros(len(gtboxes), dtype=bool)
 
-            for j, gt in enumerate(gtboxes):
-                overlap = dt.iou(gt)
-                if overlap > maxiou:
-                    maxiou = overlap
-                    maxpos = j
-
-            if maxpos >= 0:
-                if gtboxes[maxpos].ign == 0:
-                    gtboxes[maxpos].matched = 1
-                    dtboxes[i].matched = 1
-                    score_list.append((dt, self.ID))
-                else:
-                    dtboxes[i].matched = -1
-            else:
-                dtboxes[i].matched = 0
-                score_list.append((dt, self.ID))
+        score_list = []
+        for i, (dt, j) in enumerate(zip(dtboxes, best)):
+            if overlaps[i, j] <= thres:
+                score_list.append((dt, 0, self.ID))
+            elif gtboxes[j, -1] > 0:
+                score_list.append((dt, int(not matched[j]), self.ID))
+                matched[j] = True
         return score_list
 
     def compare_caltech(self, thres):
