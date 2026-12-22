@@ -52,3 +52,30 @@ class TestCrowdHumanMetric(TestCase):
         }
         self.assertDictEqual(eval_results, target)
         self.assertTrue(osp.isfile(osp.join(self.tmp_dir.name, 'test.json')))
+
+    def test_voc_evaluate(self):
+        prediction = self._create_dummy_results()
+        # On the released CrowdHuman annotation, the exact ignored region
+        # must be skipped, while a repeat of the first person is a false
+        # positive. Supply the two detections before the highest-scored match
+        # to also exercise sorting by confidence.
+        prediction['bboxes'] = torch.cat(
+            (torch.tensor([[1387, 353, 1707, 638]]), prediction['bboxes'][:1],
+             prediction['bboxes']))
+        prediction['scores'] = torch.tensor(
+            [0.97, 0.95, 0.99, 0.89, 0.79, 0.69, 0.59, 0.49])
+        metric = CrowdHumanMetric(
+            ann_file=self.ann_file_path[0],
+            metric=['AP', 'MR'],
+            compare_matching_method='VOC')
+        metric.process({}, [
+            dict(
+                pred_instances=prediction,
+                img_id='283554,35288000868e92d4',
+                ori_shape=(1640, 1640))
+        ])
+        self.assertDictEqual(
+            metric.evaluate(size=1), {
+                'crowd_human/mAP': 0.6214,
+                'crowd_human/mMR': 0.8333
+            })
